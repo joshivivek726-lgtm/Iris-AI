@@ -15,7 +15,20 @@ Speak to Iris, and it transcribes your voice, thinks with a local LLM, uses tool
 - **Web UI**: animated orb, chat, settings, and a female/male voice switch
 - **Tests**: pytest suite covering the API, tools, and conversation guard
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/images/home.png" width="48%" alt="Iris AI home screen">
+  <img src="docs/images/chat.png" width="48%" alt="Chat with memory and tools">
+</p>
+<p align="center">
+  <img src="docs/images/listening.png" width="48%" alt="Listening state">
+  <img src="docs/images/settings.png" width="48%" alt="Settings with female and male voice">
+</p>
+
 ## Architecture
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full system diagram, request flow and design decisions.
 
 ```
 Audio file --> Whisper (STT) --> FastAPI --> Tool router --> Ollama (Llama 3.2) --> macOS TTS
