@@ -12,7 +12,8 @@ Speak to Iris, and it transcribes your voice, thinks with a local LLM, uses tool
 - **Conversation memory**: multi-turn context stored in SQLite
 - **Tools**: current date and time, live weather (Open-Meteo), news search (Google News RSS)
 - **REST API**: FastAPI with auto-generated docs at `/docs`
-- **Tests**: pytest suite covering the API and tools
+- **Web UI**: animated orb, chat, settings, and a female/male voice switch
+- **Tests**: pytest suite covering the API, tools, and conversation guard
 
 ## Architecture
 
@@ -71,11 +72,12 @@ python3 -m pytest tests -v
 
 - Voice output uses the macOS `say` command, so speech is macOS-only
 - The SQLite connection is shared across threads (`check_same_thread=False`), which is fine for one user but needs a lock or per-request connections for concurrent use
+- The web UI microphone uses the browser's speech recognition (in Chrome this may use a cloud service); the local Whisper endpoint is not yet wired to it
 - Tool routing uses keyword matching, since small local models are unreliable at choosing tools themselves
-- Built for an 8 GB machine, so replies take a few seconds and voice chat 15 to 30 seconds
+- Built for an 8 GB machine, so replies take a few seconds and server-side voice chat 8 to 12 seconds
 
 ## Roadmap
 
 - Faster voice replies (shorter spoken answers, non-blocking speech)
-- Web frontend
+- Wire the web UI microphone to local Whisper (fully local voice input)
 - Semantic memory with embeddings
