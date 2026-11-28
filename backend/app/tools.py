@@ -68,27 +68,39 @@ WEATHER_CODES = {
 }
 
 
+def _get_json(url: str, params: dict, attempts: int = 2) -> dict:
+    """GET JSON with one automatic retry (the first call after idle is often slow)."""
+    last_error = None
+    for attempt in range(1, attempts + 1):
+        try:
+            resp = requests.get(url, params=params, timeout=10)
+            resp.raise_for_status()
+            return resp.json()
+        except requests.RequestException as e:
+            last_error = e
+            logger.warning("GET %s failed (attempt %d/%d): %s", url, attempt, attempts, e)
+    raise last_error
+
+
 def get_weather(city: str) -> str:
     """Current weather for a city using Open-Meteo (no API key needed)."""
-    geo = requests.get(
+    geo = _get_json(
         "https://geocoding-api.open-meteo.com/v1/search",
-        params={"name": city, "count": 1},
-        timeout=10,
-    ).json()
+        {"name": city, "count": 1},
+    )
     if not geo.get("results"):
         return f"I couldn't find a place called {city}."
     place = geo["results"][0]
-    weather = requests.get(
+    weather = _get_json(
         "https://api.open-meteo.com/v1/forecast",
-        params={
+        {
             "latitude": place["latitude"],
             "longitude": place["longitude"],
             "current": "temperature_2m,wind_speed_10m,weather_code",
             "temperature_unit": "fahrenheit",
             "wind_speed_unit": "mph",
         },
-        timeout=10,
-    ).json()["current"]
+    )["current"]
     sky = WEATHER_CODES.get(weather["weather_code"], "unknown conditions")
     return (
         f"Current weather in {place['name']}: {sky}, "
@@ -149,6 +161,39 @@ def web_search(query: str) -> str:
     return output
 
 
+CONVERSATION_Q = re.compile(
+    r"\b(?:what\s+(?:did|have)\s+(?:i|we)\b"
+    r"|did\s+(?:i|we)\s+(?:ask|say|tell|talk|discuss|mention)"
+    r"|(?:my|the)\s+(?:last|previous|first|earlier)\s+(?:question|message|prompt)"
+    r"|(?:check|read|look\s+at|scroll)\s+(?:the\s+)?(?:chat|conversation|history)"
+    r"|(?:chat|conversation)\s+history"
+    r"|(?:earlier|before)\s+in\s+(?:this|our)\s+(?:chat|conversation)"
+    r"|repeat\s+(?:that|what\s+you\s+said))",
+    re.IGNORECASE,
+)
+LAST_QUESTION_Q = re.compile(
+    r"\bwhat\s+did\s+i\s+(?:just\s+)?(?:ask|say)\b|\bmy\s+(?:last|previous)\s+(?:question|message)\b",
+    re.IGNORECASE,
+)
+
+
+def is_conversation_question(message: str) -> bool:
+    """True when the user is asking about the chat itself, not the outside world."""
+    return bool(CONVERSATION_Q.search(message))
+
+
+def recall_previous_question(message: str, history: Optional[list]) -> Optional[str]:
+    """Answer 'what did I just ask?' straight from saved history."""
+    if not history or not LAST_QUESTION_Q.search(message):
+        return None
+    for m in reversed(history):
+        if m.get("role") == "user":
+            text = m.get("content", "").strip()
+            if text and not is_conversation_question(text):
+                return f'You just asked: "{text}"'
+    return None
+
+
 QUESTION_START = re.compile(
     r"^\s*(?:is|are|was|were|did|does|do|has|have|had|will|can|could|who|whom|whose|what|whats|what's|when|where|which|why|how)\b",
     re.IGNORECASE,
@@ -162,6 +207,8 @@ MATH = re.compile(r"\d\s*(?:[-+*/x]|plus|minus|times|divided\s+by)\s*\d", re.IGN
 
 def needs_search(message: str, history: Optional[list] = None) -> bool:
     """Search for explicit requests, follow-ups, and any factual question."""
+    if is_conversation_question(message):
+        return False
     if WEB_SEARCH_INTENT.search(message) or _is_short_follow_up(message, history):
         return True
     if NO_SEARCH.search(message) or MATH.search(message):
@@ -173,6 +220,8 @@ def needs_search(message: str, history: Optional[list] = None) -> bool:
 
 def run_tools(message: str, history: Optional[list] = None) -> Optional[str]:
     """Return tool output if the message needs it, otherwise None."""
+    if is_conversation_question(message):
+        return recall_previous_question(message, history)
     text = message.lower()
     if any(
         w in text

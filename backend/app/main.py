@@ -16,6 +16,9 @@ from backend.app.config import config, get_config, print_config
 from backend.app.database import init_database, get_database
 from backend.app.models import ErrorResponse, HealthCheck
 
+from pathlib import Path
+from fastapi.staticfiles import StaticFiles
+
 # Setup logging
 logging.basicConfig(
     level=config.LOG_LEVEL,
@@ -35,6 +38,8 @@ app = FastAPI(
     docs_url="/docs",
     redoc_url="/redoc"
 )
+FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
+app.mount("/ui", StaticFiles(directory=FRONTEND_DIR, html=True), name="ui")
 
 # Add CORS middleware
 app.add_middleware(
@@ -138,7 +143,7 @@ async def root():
         "status": "running",
         "docs": "/docs",
         "health": "/health",
-        "chat": "/chat"
+        "chat": "/api/chat"
     }
 
 
@@ -183,12 +188,14 @@ async def info():
 
 if __name__ == "__main__":
     import uvicorn
-    
+
     logger.info(f"Starting server at {config.HOST}:{config.PORT}")
     uvicorn.run(
-        "main_refactored:app",
+        "backend.app.main:app",
         host=config.HOST,
         port=config.PORT,
         reload=config.DEBUG,
         log_level=config.LOG_LEVEL.lower()
     )
+
+from fastapi.staticfiles import StaticFiles
