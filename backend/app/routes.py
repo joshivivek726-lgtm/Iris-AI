@@ -24,6 +24,7 @@ from backend.app.voice_service import transcribe_file
 from pydantic import BaseModel
 from backend.app.tts_service import speak
 from backend.app.tools import run_tools
+from backend.app.security import read_limited, safe_suffix, wrap_untrusted, UNTRUSTED_NOTICE
 from fastapi.responses import FileResponse
 
 logger = logging.getLogger(__name__)
@@ -119,12 +120,12 @@ class LLMService:
                                 "the winner and the margin, and say the full totals were not "
                                 "in the results. "
                                 "Only say you couldn't find it if the results are about "
-                                "something unrelated."
+                                "something unrelated. " + UNTRUSTED_NOTICE
                             ),
                         },
                         {
                             "role": "user",
-                            "content": f"{tool_result}\n\nQuestion: {prompt}",
+                            "content": f"{wrap_untrusted(tool_result)}\n\nQuestion: {prompt}",
                         },
                     ]
                     logger.info("Search results sent to LLM:\n%s", tool_result)
@@ -358,11 +359,12 @@ async def get_user_preferences(user_id: str):
 @router.post("/transcribe")
 def transcribe_endpoint(file: UploadFile = File(...)):
     """Transcribe an uploaded audio file to text"""
-    suffix = os.path.splitext(file.filename or "")[1] or ".m4a"
+    suffix = safe_suffix(file.filename)
+    audio_bytes = read_limited(file)
     tmp_path = None
     try:
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-            tmp.write(file.file.read())
+            tmp.write(audio_bytes)
             tmp_path = tmp.name
         text = transcribe_file(tmp_path)
         logger.info(f"Transcribed audio: {text[:50]}")
@@ -402,11 +404,12 @@ def voice_chat_endpoint(
 ):
     """Audio in -> Whisper -> LLM -> spoken reply"""
     start_time = time.time()
-    suffix = os.path.splitext(file.filename or "")[1] or ".m4a"
+    suffix = safe_suffix(file.filename)
+    audio_bytes = read_limited(file)
     tmp_path = None
     try:
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-            tmp.write(file.file.read())
+            tmp.write(audio_bytes)
             tmp_path = tmp.name
         text = transcribe_file(tmp_path)
     except Exception as e:

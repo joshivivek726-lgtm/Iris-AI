@@ -41,11 +41,14 @@ app = FastAPI(
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 app.mount("/ui", StaticFiles(directory=FRONTEND_DIR, html=True), name="ui")
 
+# Only this app's own origin may call the API from a browser
+ALLOWED_ORIGINS = ["http://localhost:8000", "http://127.0.0.1:8000"]
+
 # Add CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Restrict in production
-    allow_credentials=True,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )

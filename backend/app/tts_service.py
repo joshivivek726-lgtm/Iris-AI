@@ -4,6 +4,8 @@ import logging
 import subprocess
 from typing import Optional
 
+from backend.app.security import safe_voice
+
 logger = logging.getLogger(__name__)
 
 
@@ -12,6 +14,7 @@ def speak(text: str, voice: Optional[str] = None) -> None:
     text = text.strip()
     if not text:
         return
+    voice = safe_voice(voice)
     cmd = ["say"]
     if voice:
         cmd += ["-v", voice]

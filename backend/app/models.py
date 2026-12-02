@@ -10,8 +10,8 @@ from datetime import datetime
 class ChatRequest(BaseModel):
     """Chat request model"""
     message: str = Field(..., min_length=1, max_length=5000, description="User message")
-    user_id: str = Field(default="default_user", description="User identifier")
-    conversation_id: Optional[str] = Field(None, description="Existing conversation ID")
+    user_id: str = Field(default="default_user", min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.@-]+$", description="User identifier")
+    conversation_id: Optional[str] = Field(None, max_length=64, description="Existing conversation ID")
     include_history: bool = Field(default=True, description="Include conversation history")
     
     class Config:
@@ -50,7 +50,7 @@ class ChatResponse(BaseModel):
 class VoiceInput(BaseModel):
     """Voice input model (for audio transcription)"""
     audio_file_path: str = Field(..., description="Path to audio file")
-    user_id: str = Field(default="default_user", description="User identifier")
+    user_id: str = Field(default="default_user", min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.@-]+$", description="User identifier")
     language: str = Field(default="en", description="Language code")
     
     class Config:
@@ -66,7 +66,7 @@ class VoiceInput(BaseModel):
 class VoiceOutput(BaseModel):
     """Voice output model (for text-to-speech)"""
     text: str = Field(..., min_length=1, max_length=5000, description="Text to speak")
-    user_id: str = Field(default="default_user", description="User identifier")
+    user_id: str = Field(default="default_user", min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.@-]+$", description="User identifier")
     voice_speed: float = Field(default=1.0, ge=0.5, le=2.0, description="Speech speed (0.5-2.0)")
     
     class Config:
