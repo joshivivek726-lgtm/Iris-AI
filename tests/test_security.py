@@ -114,3 +114,17 @@ def test_cors_blocks_foreign_origin():
 def test_cors_allows_own_origin():
     response = client.get("/health", headers={"Origin": "http://localhost:8000"})
     assert response.headers.get("access-control-allow-origin") == "http://localhost:8000"
+
+
+def test_server_errors_do_not_leak_internals(monkeypatch):
+    from backend.app import main as main_module
+
+    monkeypatch.setattr(main_module.config, "DEBUG", False)
+
+    @app.get("/_boom")
+    def boom():
+        raise RuntimeError("secret-internal-detail")
+
+    response = TestClient(app, raise_server_exceptions=False).get("/_boom")
+    assert response.status_code == 500
+    assert "secret-internal-detail" not in response.text
