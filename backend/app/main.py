@@ -64,6 +64,8 @@ async def startup_event():
     
     # Print configuration
     print_config()
+    if config.DEBUG:
+        logger.warning("DEBUG is ON: error details are returned to clients. Check the DEBUG variable in your shell and .env")
     
     # Initialize database
     try:
