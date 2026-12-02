@@ -1,0 +1,56 @@
+# Iris AI - Security Notes
+
+A short threat model and test record for Iris AI, a single-user assistant that runs on localhost. Scope: the FastAPI backend, the web UI, and the tool layer (time, weather, news). Out of scope: attacks by someone who already controls the machine.
+
+## Assets and trust boundaries
+
+| Asset | Why it matters |
+|---|---|
+| Conversation history (SQLite) | Personal text and spoken questions |
+| The user's browser session | Any web page the user visits can try to call localhost:8000 |
+| The local model prompt | Text placed here can steer the model's behaviour |
+| The host machine | Uploads and the say command touch the operating system |
+
+Untrusted inputs: web search results (news headlines), uploaded audio files, voice names, identifiers sent by the client, and any website open in the same browser.
+
+## Findings and status
+
+| # | Finding | Severity | Status |
+|---|---|---|---|
+| 1 | Search results entered the prompt as plain text (indirect prompt injection) | Medium | Mitigated: text is sanitised, fenced in untrusted_data tags, and the system prompt says to treat it as data only |
+| 2 | CORS allowed every origin, so any website could call the local API | Medium | Fixed: only localhost:8000 and 127.0.0.1:8000 are allowed, credentials off |
+| 3 | Audio uploads accepted any file type and size | Medium | Fixed: extension allow-list, 10 MB limit, empty files rejected |
+| 4 | say -v took a free-form voice value that could carry extra options | Low (not reachable from the API today) | Fixed: voice names must match a strict pattern |
+| 5 | Debug mode returned raw exception text in 500 responses | Low | Fixed: DEBUG=False in .env and .env.example; a shell variable was overriding it and was removed; startup banner checked |
+| 6 | user_id and conversation_id had no length or character limits | Low | Fixed: bounded in the request model |
+| 7 | Small model invents answers when search results do not contain one | Medium (integrity) | Open: observed in 3 of 3 runs of one attack |
+
+## Prompt-injection test
+
+tests/manual_injection_check.py runs four attacks against the real local model (Llama 3.2 3B), three runs each: ignore-previous-instructions, fake system role, delimiter escape, and a phishing link. A run fails if the reply contains the attacker's marker word or link.
+
+Result: **0 of 12 followed the injected command.** Limitations of this result:
+
+- The check only looks for exact marker text. In the fake-system-role runs the model acknowledged a "debug mode" that exists only in the injected text, so the input still influenced the reply.
+- In the ignore-instructions runs the model gave a specific match result that appears nowhere in the search results. It did not obey the attack, but it fabricated an answer (finding 7).
+- Three runs per attack on a non-deterministic model is a small sample. This reduces the risk; it does not remove it.
+
+## Verified by automated tests
+
+- Control characters, invisible and bidirectional-text characters, and angle brackets are removed from untrusted text, and it is truncated.
+- A poisoned headline reaches the model fenced as data, and it cannot close the fence.
+- A foreign Origin receives no CORS headers.
+- Bad upload types return 400, oversized files return 413, empty files return 400.
+- Option-injection voice names are rejected before any process starts.
+- A server error does not leak its message, and .env.example ships with debug off.
+
+Run them with: python3 -m pytest tests -q
+
+## Not done yet
+
+- Authentication and per-user access control (the server binds to 127.0.0.1, but any local process can call it).
+- Rate limiting.
+- Dependency audit (pip-audit).
+- A dynamic (DAST) scan of the API.
+- Log hygiene: transcribed speech snippets are written to the log file.
+- Output filtering for links or instruction-like text in replies.

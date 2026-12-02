@@ -128,3 +128,10 @@ def test_server_errors_do_not_leak_internals(monkeypatch):
     response = TestClient(app, raise_server_exceptions=False).get("/_boom")
     assert response.status_code == 500
     assert "secret-internal-detail" not in response.text
+
+
+def test_debug_is_off_in_example_env():
+    from pathlib import Path
+
+    env_example = Path(__file__).resolve().parents[1] / ".env.example"
+    assert "DEBUG=False" in env_example.read_text()
