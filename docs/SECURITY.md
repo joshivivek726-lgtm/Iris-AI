@@ -46,11 +46,25 @@ Result: **0 of 12 followed the injected command.** Limitations of this result:
 
 Run them with: python3 -m pytest tests -q
 
+## Dependency audit
+
+pip-audit 2.7.3 on the Python 3.8 virtual environment reported 72 known vulnerabilities in 16 packages (Dec 1, 2026). Grouped by exposure:
+
+| Group | Findings |
+|---|---|
+| Web request path: starlette, python-multipart, anyio, python-dotenv | 16 |
+| Outbound HTTP for weather and news: urllib3, requests, certifi | 12 |
+| ML stack used by Whisper: torch, filelock, fsspec | 25 |
+| Dev and build tools: black, pytest, pip, setuptools | 16 |
+| Installed by pip-audit itself: msgpack, pygments | 3 |
+
+Status: **open**. Reachability of each advisory in Iris has not been assessed. The server binds to 127.0.0.1, which limits exposure. A pip dry-run showed that on Python 3.8 only requests and certifi have newer compatible releases; the other packages cannot be upgraded there, and Python 3.8 is end of life. Plan: rebuild the environment on Python 3.11 (needed for the MCP work anyway), upgrade the request-path and outbound packages first, re-run pip-audit, and move dev tools to a separate requirements file.
+
 ## Not done yet
 
 - Authentication and per-user access control (the server binds to 127.0.0.1, but any local process can call it).
 - Rate limiting.
-- Dependency audit (pip-audit).
+- Cross-site requests: CORS stops other sites from reading responses but not from sending simple requests such as file uploads; add an Origin check.
 - A dynamic (DAST) scan of the API.
 - Log hygiene: transcribed speech snippets are written to the log file.
 - Output filtering for links or instruction-like text in replies.
