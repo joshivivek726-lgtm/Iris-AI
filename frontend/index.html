@@ -179,6 +179,7 @@ nav button{flex-direction:column;gap:2px;font-size:11px;padding:6px 8px}
         <label>Backend URL<input type="text" id="s-api"></label>
         <label>User ID<input type="text" id="s-user"></label>
         <div class="opt"><span>Speak replies aloud</span><input type="checkbox" id="s-speak"></div>
+        <div class="opt"><span>Local voice input (Whisper)</span><input type="checkbox" id="s-local"></div>
         <div class="opt"><span>Iris voice</span><div class="vsw" data-vsw role="group" aria-label="Iris voice"><button data-g="female">&#9792; Female</button><button data-g="male">&#9794; Male</button></div></div>
         <label>Specific voice (optional)<select id="s-voice" style="background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:10px;padding:11px 13px;color:var(--text);font:inherit"></select></label>
         <div class="vname" id="vname"></div>
@@ -358,7 +359,52 @@ function say(text){
   u.onstart=()=>setState('speaking');u.onend=u.onerror=()=>setState('idle');
   speechSynthesis.speak(u);
 }
-function toggleMic(){
+/* local speech-to-text: record in the browser, transcribe with Whisper on the backend */
+let localSTT=store.get('iris_local_stt','1')==='1';
+let recorder=null,chunks=[],recTimer=null;
+const CAN_RECORD=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder);
+function pickMime(){
+  const types=['audio/webm;codecs=opus','audio/webm','audio/mp4'];
+  return types.find(t=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(t))||'';
+}
+async function toggleMic(){
+  if(state==='speaking'){speechSynthesis.cancel();setState('idle');return}
+  if(!(localSTT&&CAN_RECORD)){return toggleMicBrowser()}
+  if(recorder&&recorder.state==='recording'){recorder.stop();return}
+  if(state==='thinking')return;
+  let stream;
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}
+  catch(e){showPrompt('Microphone access is blocked. Allow it in your browser settings.',true);return}
+  const mime=pickMime();
+  chunks=[];
+  recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);
+  recorder.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
+  recorder.onstop=async()=>{
+    clearTimeout(recTimer);
+    stream.getTracks().forEach(t=>t.stop());
+    const type=recorder.mimeType||mime||'audio/webm';
+    const blob=new Blob(chunks,{type:type});
+    if(blob.size<2000){setState('idle');showPrompt('I did not catch that. Try again.',true);return}
+    setState('thinking');$('#status').textContent='Transcribing...';
+    try{
+      const ext=type.indexOf('mp4')>=0?'mp4':'webm';
+      const fd=new FormData();fd.append('file',blob,'speech.'+ext);
+      const r=await fetch(cfg.api+'/api/transcribe',{method:'POST',body:fd});
+      if(!r.ok)throw new Error('Server returned '+r.status);
+      const j=await r.json();
+      const text=(j.text||'').trim();
+      if(!text){setState('idle');showPrompt('I did not hear any speech. Try again.',true);return}
+      send(text,true);
+    }catch(err){
+      setState('idle');
+      showPrompt('Local transcription failed. Check that the server is running, or turn off local voice input in Settings.',true);
+    }
+  };
+  recorder.start();
+  setState('listening');
+  recTimer=setTimeout(()=>{if(recorder&&recorder.state==='recording')recorder.stop()},30000);
+}
+function toggleMicBrowser(){
   if(state==='speaking'){speechSynthesis.cancel();setState('idle');return}
   if(!SR){showPrompt('Voice input needs Chrome, Edge or Safari. You can still type below.',true);return}
   if(listening){rec.stop();return}
@@ -380,6 +426,8 @@ $$('[data-vsw] button').forEach(b=>b.addEventListener('click',()=>{setGender(b.d
 $('#s-voice').onchange=e=>{cfg.vname=e.target.value;store.set('iris_vname',cfg.vname);refreshVoiceUI()};
 $('#s-test').onclick=()=>say("Hi, I'm Iris, your personal assistant. How can I help you today?");
 refreshVoiceUI();
+$('#s-local').checked=localSTT;
+$('#s-local').onchange=e=>{localSTT=e.target.checked;store.set('iris_local_stt',localSTT?'1':'0')};
 $('#s-speak').onchange=e=>{cfg.speak=e.target.checked;store.set('iris_speak',cfg.speak?'1':'0')};
 $('#s-clear').onclick=()=>{cfg.conv=null;$('#log').innerHTML='<div class="empty">No messages yet. Ask Iris something below.</div>';showPrompt('How can I help you today?',false);show('home')};
 </script>
