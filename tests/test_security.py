@@ -135,3 +135,11 @@ def test_debug_is_off_in_example_env():
 
     env_example = Path(__file__).resolve().parents[1] / ".env.example"
     assert "DEBUG=False" in env_example.read_text()
+
+
+def test_security_headers_on_every_response():
+    for path in ("/health", "/api/conversations/does-not-exist"):
+        response = client.get(path)
+        assert response.headers.get("x-content-type-options") == "nosniff"
+        assert response.headers.get("x-frame-options") == "DENY"
+        assert response.headers.get("referrer-policy") == "no-referrer"
