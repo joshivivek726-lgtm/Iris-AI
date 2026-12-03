@@ -24,6 +24,7 @@ Untrusted inputs: web search results (news headlines), uploaded audio files, voi
 | 5 | Debug mode returned raw exception text in 500 responses | Low | Fixed: DEBUG=False in .env and .env.example; a shell variable was overriding it and was removed; startup banner checked |
 | 6 | user_id and conversation_id had no length or character limits | Low | Fixed: bounded in the request model |
 | 7 | Small model invents answers when search results do not contain one | Medium (integrity) | Open: observed in 3 of 3 runs of one attack |
+| 8 | Responses lacked X-Content-Type-Options and related browser headers (found by ZAP) | Low | Fixed: nosniff, X-Frame-Options DENY and Referrer-Policy on every response; verified with curl and a regression test |
 
 ## Prompt-injection test
 
@@ -46,6 +47,24 @@ Result: **0 of 12 followed the injected command.** Limitations of this result:
 
 Run them with: python3 -m pytest tests -q
 
+## Dynamic scan (OWASP ZAP 2.17.1, Dec 2, 2026)
+
+Target: Iris running locally against a throwaway database. The API definition was imported from /openapi.json, and an active scan of http://localhost:8000 sent 4,953 requests. Result: **0 High, 1 Medium, 2 Low, 2 Informational** alert groups.
+
+| Alert | Risk | Assessment | Action |
+|---|---|---|---|
+| HTTP Only Site | Medium | Expected: the app serves plain HTTP on localhost and ZAP's HTTPS probe found nothing | Accepted for local use; use a TLS reverse proxy before any remote use |
+| Application Error Disclosure (2) | Low | False positive: matched the 500 status line of two responses to ZAP's dummy audio file; the body is only a generic message | None. Follow-up: corrupt audio should return 4xx instead of 500 |
+| X-Content-Type-Options header missing | Low | Valid | Fixed (finding 8) |
+| Sensitive information in URL | Informational | voice-chat takes user_id and conversation_id as query parameters; these are identifiers, not secrets | Accepted |
+| User Agent Fuzzer | Informational | False positive: /api/info includes a timestamp, so its body differs on every request | None |
+
+After the header fix, the headers were confirmed on a live response with curl, and passive scanning of three GET endpoints was repeated.
+
+Observations from the scan traffic: the API has no authentication, so a DELETE on a conversation and the listing of any user's conversations succeeded for arbitrary ids (see Not done yet). The OpenAPI import also sent real requests to every endpoint, including /api/speak.
+
+Limits of this scan: unauthenticated only, default ZAP rules, a local single-user setup, and no business-logic or authenticated testing.
+
 ## Dependency audit
 
 pip-audit 2.7.3 on the Python 3.8 virtual environment reported 72 known vulnerabilities in 16 packages (Dec 1, 2026). Grouped by exposure:
@@ -62,9 +81,8 @@ Status: **open**. Reachability of each advisory in Iris has not been assessed. T
 
 ## Not done yet
 
-- Authentication and per-user access control (the server binds to 127.0.0.1, but any local process can call it).
+- Authentication and per-user access control: any caller can read or delete any user's conversations (confirmed during the ZAP scan); the server binds to 127.0.0.1, which limits who can reach it.
 - Rate limiting.
 - Cross-site requests: CORS stops other sites from reading responses but not from sending simple requests such as file uploads; add an Origin check.
-- A dynamic (DAST) scan of the API.
 - Log hygiene: transcribed speech snippets are written to the log file.
 - Output filtering for links or instruction-like text in replies.
