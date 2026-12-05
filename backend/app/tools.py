@@ -43,6 +43,86 @@ def get_current_time() -> str:
     return now.strftime("The current date is %A, %B %d, %Y, and the time is %I:%M %p.")
 
 
+
+_TIME_Q = re.compile(
+    r"(?i)\bwhat(?:'s|s|\s+is)?(?:\s+the)?\s+(?:current\s+|local\s+)?time"
+    r"(?=\s+(?:is\s+it|now|right|in|at|for|today|here|there)\b|\s*[?.!,]*\s*$)"
+    r"|\b(?:current|local)\s+time\b"
+    r"|\btime\s+(?:is\s+)?(?:it\s+)?in\s+[A-Za-z]"
+    r"|\btime\s+is\s+it\b"
+)
+
+
+def is_time_question(message: str) -> bool:
+    """True for 'what time is it', 'what is the time in India', 'time in London' and similar."""
+    return bool(_TIME_Q.search(message))
+
+
+def _time_reply(message: str) -> str:
+    logger.info("Tool used: time")
+    place = extract_time_place(message)
+    if place:
+        try:
+            return get_time_in_place(place)
+        except Exception as e:
+            logger.error("Time lookup failed: %s", e)
+            return "I couldn't look up the time for that place right now."
+    return get_current_time()
+
+
+_TIME_FILLER = re.compile(r"(?i)\b(right now|at the moment|currently|today|now)\b")
+_TIME_PLACE = re.compile(r"(?i)\b(?:in|at|for)\s+([A-Za-z][A-Za-z .'\-]{1,60}?)\s*[?.!,]*\s*$")
+_NOT_A_PLACE = {"home", "here", "my place", "my city", "my location", "the morning", "the evening"}
+
+
+def extract_time_place(message: str):
+    """Return the place a time question is about, or None for 'what time is it?'."""
+    text = _TIME_FILLER.sub("", message).strip()
+    match = _TIME_PLACE.search(text)
+    if not match:
+        return None
+    place = " ".join(match.group(1).split())
+    return None if place.lower() in _NOT_A_PLACE else place
+
+
+def _local_time(offset_seconds, now_utc=None):
+    from datetime import datetime as _dt, timedelta, timezone
+
+    now_utc = now_utc or _dt.now(timezone.utc)
+    return now_utc + timedelta(seconds=offset_seconds)
+
+
+def get_time_in_place(place: str) -> str:
+    """Local time for a named place, using Open-Meteo for the time zone (no API key)."""
+    geo = _get_json(
+        "https://geocoding-api.open-meteo.com/v1/search",
+        {"name": place, "count": 1},
+    )
+    if not geo.get("results"):
+        return f"I couldn't find a place called {place}."
+    found = geo["results"][0]
+    data = _get_json(
+        "https://api.open-meteo.com/v1/forecast",
+        {
+            "latitude": found["latitude"],
+            "longitude": found["longitude"],
+            "current": "temperature_2m",
+            "timezone": "auto",
+        },
+    )
+    offset = data.get("utc_offset_seconds")
+    if offset is None:
+        raise ValueError("no time zone offset in response")
+    local = _local_time(offset)
+    name = found.get("name", place)
+    country = found.get("country")
+    label = f"{name}, {country}" if country and country != name else name
+    reply = f"The current time in {label} is {local:%I:%M %p} on {local:%A, %B %d, %Y}."
+    if str(found.get("feature_code", "")).startswith("PCL"):
+        reply += f" This is the time in {data.get('timezone', 'its main zone')}; countries with several time zones can differ."
+    return reply
+
+
 WEATHER_CODES = {
     0: "clear sky",
     1: "mostly clear",
@@ -223,6 +303,8 @@ def run_tools(message: str, history: Optional[list] = None) -> Optional[str]:
     if is_conversation_question(message):
         return recall_previous_question(message, history)
     text = message.lower()
+    if is_time_question(message):
+        return _time_reply(message)
     if any(
         w in text
         for w in [
@@ -236,6 +318,13 @@ def run_tools(message: str, history: Optional[list] = None) -> Optional[str]:
         ]
     ):
         logger.info("Tool used: time")
+        place = extract_time_place(message)
+        if place:
+            try:
+                return get_time_in_place(place)
+            except Exception as e:
+                logger.error("Time lookup failed: %s", e)
+                return "I couldn't look up the time for that place right now."
         return get_current_time()
     if "weather" in text or "temperature" in text:
         match = re.search(r"\bin ([a-zA-Z ]+?)(?:[?.!,]|$)", message)
