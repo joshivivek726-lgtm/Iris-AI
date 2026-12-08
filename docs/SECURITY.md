@@ -47,6 +47,10 @@ Result: **0 of 12 followed the injected command.** Limitations of this result:
 
 Run them with: python3 -m pytest tests -q
 
+## Privacy of the voice features
+
+Speech input is local: the browser records audio and Whisper runs on the same machine through `/api/transcribe`, with no cloud service involved. The optional browser-recognition fallback may send audio to a cloud service in Chrome. Spoken replies use browser voices. On this machine the macOS voice (Samantha) was selected, which is local, but Google voices in Chrome may use a cloud service and the UI does not stop a user selecting one. Weather, time-zone and news lookups call Open-Meteo and Google News by design.
+
 ## Dynamic scan (OWASP ZAP 2.17.1, Dec 2, 2026)
 
 Target: Iris running locally against a throwaway database. The API definition was imported from /openapi.json, and an active scan of http://localhost:8000 sent 4,953 requests. Result: **0 High, 1 Medium, 2 Low, 2 Informational** alert groups.

@@ -59,11 +59,15 @@ flowchart TD
 
 Audio file in, Whisper transcribes it to text, then steps 2 to 6 above, then macOS `say` speaks the reply in the background.
 
+## Request flow: voice input in the web UI
+
+The browser records audio with MediaRecorder (webm or mp4) and posts it to `POST /api/transcribe`. The endpoint checks the file extension and size, Whisper returns text, and the text then follows the normal text-chat flow above. A recording is capped at 30 seconds in the UI and 10 MB on the server. The earlier browser speech recognition remains as a fallback in Settings.
+
 ## Components
 
 | Component | Responsibility |
 |---|---|
-| `frontend/index.html` | Single-file UI: home orb, chat, settings, status pill, browser speech recognition and synthesis, female/male voice switch |
+| `frontend/index.html` | Single-file UI: home orb, chat, settings, status pill, local Whisper voice input (browser recognition as fallback), browser speech synthesis, female/male voice switch |
 | `backend/app/main.py` | App creation, CORS, startup and shutdown, health check, static UI mount at `/ui` |
 | `backend/app/routes.py` | Chat, voice, conversation and preference endpoints under `/api` |
 | `backend/app/tools.py` | Time, weather (Open-Meteo, with one retry) and news search (Google News RSS, 5-minute cache) |
@@ -93,14 +97,13 @@ python3 -m pytest tests -v
 ## Known limitations
 
 - Replies are not streamed; a text reply takes a few seconds and a server-side voice reply about 8 to 12 seconds.
-- The web UI uses the browser's speech recognition. In Chrome this may send audio to a cloud service, so voice input in the UI is not fully local. The local Whisper endpoint (`/api/voice-chat`) is available but not yet wired to the UI.
+- Voice input in the web UI is local (Whisper through `/api/transcribe`). The optional browser-recognition fallback may use a cloud service in Chrome, and spoken replies use browser voices, some of which (Google voices in Chrome) may use a cloud service.
 - Voice gender selection applies to the browser voice only; the server-side voice is separate.
 - Tool routing is keyword-based and can miss unusual phrasings.
 - CORS allows all origins; restrict it before any deployment.
 
 ## Roadmap
 
-- Wire the UI microphone to the local Whisper endpoint.
 - Stream replies.
 - Replace keyword routing with LLM-driven tool calling, for example through an MCP tool layer.
 - Embedding-based long-term memory.

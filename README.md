@@ -85,12 +85,13 @@ python3 -m pytest tests -v
 
 - Voice output uses the macOS `say` command, so speech is macOS-only
 - The SQLite connection is shared across threads (`check_same_thread=False`), which is fine for one user but needs a lock or per-request connections for concurrent use
-- The web UI microphone uses the browser's speech recognition (in Chrome this may use a cloud service); the local Whisper endpoint is not yet wired to it
+- Voice input in the web UI runs locally through Whisper; the browser's speech recognition stays available as an optional fallback and may use a cloud service in Chrome
+- Spoken replies use browser voices: macOS system voices are local, but Google voices in Chrome may use a cloud service
 - Tool routing uses keyword matching, since small local models are unreliable at choosing tools themselves
 - Built for an 8 GB machine, so replies take a few seconds and server-side voice chat 8 to 12 seconds
 
 ## Roadmap
 
 - Faster voice replies (shorter spoken answers, non-blocking speech)
-- Wire the web UI microphone to local Whisper (fully local voice input)
+- MCP tool layer to replace keyword routing, with permissions and untrusted-output handling
 - Semantic memory with embeddings
