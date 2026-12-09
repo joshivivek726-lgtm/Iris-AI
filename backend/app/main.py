@@ -32,7 +32,17 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 # Create FastAPI app
+@asynccontextmanager
+async def lifespan(_app):
+    await startup_event()
+    try:
+        yield
+    finally:
+        await shutdown_event()
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title=config.APP_NAME,
     description="Jarvis-inspired AI Assistant",
     version=config.APP_VERSION,
@@ -66,15 +76,6 @@ async def add_security_headers(request: Request, call_next):
 
 
 # Event handlers
-@asynccontextmanager
-async def lifespan(_app):
-    await startup_event()
-    try:
-        yield
-    finally:
-        await shutdown_event()
-
-
 async def startup_event():
     """Initialize app on startup"""
     logger.info("=" * 50)
