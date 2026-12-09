@@ -7,4 +7,4 @@ __pycache__/
 .DS_Store
 .vscode/
 docs/planning/
-venv311/ # only if the line above showed nothing for venv311
+venv311/

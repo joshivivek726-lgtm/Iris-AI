@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 """
 Iris AI - FastAPI Application
 Main entry point for the Iris AI assistant
@@ -65,7 +66,15 @@ async def add_security_headers(request: Request, call_next):
 
 
 # Event handlers
-@app.on_event("startup")
+@asynccontextmanager
+async def lifespan(_app):
+    await startup_event()
+    try:
+        yield
+    finally:
+        await shutdown_event()
+
+
 async def startup_event():
     """Initialize app on startup"""
     logger.info("=" * 50)
@@ -88,7 +97,6 @@ async def startup_event():
     logger.info(f"App started at {datetime.utcnow()}")
 
 
-@app.on_event("shutdown")
 async def shutdown_event():
     """Cleanup on shutdown"""
     logger.info(f"Shutting down {config.APP_NAME}")

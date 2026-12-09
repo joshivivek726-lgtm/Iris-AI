@@ -23,10 +23,9 @@ class Config:
     PORT = int(os.getenv("PORT", 8000))
     
     # LLM settings
-    LLM_PROVIDER = os.getenv("LLM_PROVIDER", "ollama")  # ollama, groq, openai
+    LLM_PROVIDER = os.getenv("LLM_PROVIDER", "ollama")
     LLM_MODEL = os.getenv("LLM_MODEL", "llama2")
     OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
-    GROQ_API_KEY = os.getenv("GROQ_API_KEY", None)
     OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", None)
     
     # Voice settings

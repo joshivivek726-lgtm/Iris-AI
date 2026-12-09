@@ -61,24 +61,6 @@ class LLMService:
             raise HTTPException(status_code=503, detail="LLM service unavailable")
     
     @staticmethod
-    def call_groq(prompt: str) -> str:
-        """Call Groq API (if available)"""
-        if not config.GROQ_API_KEY:
-            raise HTTPException(status_code=500, detail="Groq API key not configured")
-        
-        try:
-            from groq import Groq
-            client = Groq(api_key=config.GROQ_API_KEY)
-            message = client.messages.create(
-                model="mixtral-8x7b-32768",
-                messages=[{"role": "user", "content": prompt}]
-            )
-            return message.content[0].text
-        except Exception as e:
-            logger.error(f"Groq API error: {e}")
-            raise HTTPException(status_code=503, detail="LLM service unavailable")
-    
-    @staticmethod
     def generate_response(prompt: str, history: Optional[list] = None, spoken: bool = False) -> str:
         """Generate response using configured LLM"""
         if config.LLM_PROVIDER == "ollama":
@@ -140,8 +122,6 @@ class LLMService:
             messages += history or []
             messages.append({"role": "user", "content": prompt})
             return LLMService.call_ollama(messages)
-        elif config.LLM_PROVIDER == "groq":
-            return LLMService.call_groq(prompt)
         else:
             raise HTTPException(status_code=500, detail="LLM provider not configured")
 
