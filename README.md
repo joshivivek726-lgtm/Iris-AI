@@ -38,7 +38,7 @@ Audio file --> Whisper (STT) --> FastAPI --> Tool router --> Ollama (Llama 3.2) 
 
 ## Setup
 
-Requirements: macOS, Python 3.8+, [Ollama](https://ollama.com), ffmpeg (`brew install ffmpeg`)
+Requirements: macOS, Python 3.11+, [Ollama](https://ollama.com), ffmpeg (`brew install ffmpeg`)
 
 ```bash
 git clone https://github.com/joshivivek726-lgtm/Iris-AI.git
