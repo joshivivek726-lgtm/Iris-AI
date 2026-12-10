@@ -485,5 +485,5 @@ def get_forecast(city: str) -> str:
         sky = WEATHER_CODES.get(d["weather_code"][i], "unknown conditions")
         rain = d["precipitation_probability_max"][i]
         rain_txt = f", {rain}% chance of precipitation" if rain is not None else ""
-        lines.append(f"- {label}: {sky}, high {d['temperature_2m_max'][i]}°F, low {d['temperature_2m_min'][i]}°F{rain_txt}")
+        lines.append(f"- {label}: {sky}, high {round(d['temperature_2m_max'][i])}°F, low {round(d['temperature_2m_min'][i])}°F{rain_txt}")
     return f"Forecast for {place['name']}:\n" + "\n".join(lines)
