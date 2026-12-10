@@ -43,9 +43,10 @@ Requirements: macOS, Python 3.11+, [Ollama](https://ollama.com), ffmpeg (`brew i
 ```bash
 git clone https://github.com/joshivivek726-lgtm/Iris-AI.git
 cd Iris-AI
-python3 -m venv venv
+python3.11 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
+# development tools (pytest, black, flake8, mypy, pip-audit): pip install -r requirements-dev.in
 cp .env.example .env
 ollama pull llama3.2:3b
 uvicorn backend.app.main:app --reload --reload-dir backend

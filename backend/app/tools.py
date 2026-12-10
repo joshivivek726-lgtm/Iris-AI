@@ -298,6 +298,18 @@ def needs_search(message: str, history: Optional[list] = None) -> bool:
     return bool(QUESTION_START.search(message)) or message.strip().endswith("?")
 
 
+_DATE_Q = re.compile(
+    r"(?i)\b(?:what day|today'?s date|what date|what(?:'s| is) the date)\b"
+)
+_WEATHER_Q = re.compile(
+    r"(?i)\bweather\b"
+    r"|\bhow (?:hot|cold|warm) is it\b"
+    r"|\bis it (?:raining|snowing|hot|cold|warm)\b"
+    r"|\btemperature\s+(?:outside|today|now|right now|here|in\b)"
+    r"|\b(?:current|today'?s|outside) temperature\b"
+)
+
+
 def run_tools(message: str, history: Optional[list] = None) -> Optional[str]:
     """Return tool output if the message needs it, otherwise None."""
     if is_conversation_question(message):
@@ -305,18 +317,7 @@ def run_tools(message: str, history: Optional[list] = None) -> Optional[str]:
     text = message.lower()
     if is_time_question(message):
         return _time_reply(message)
-    if any(
-        w in text
-        for w in [
-            "what time",
-            "what's the time",
-            "current time",
-            "what day",
-            "today's date",
-            "what date",
-            "what is the date",
-        ]
-    ):
+    if _DATE_Q.search(message):
         logger.info("Tool used: time")
         place = extract_time_place(message)
         if place:
@@ -326,9 +327,10 @@ def run_tools(message: str, history: Optional[list] = None) -> Optional[str]:
                 logger.error("Time lookup failed: %s", e)
                 return "I couldn't look up the time for that place right now."
         return get_current_time()
-    if "weather" in text or "temperature" in text:
+    if _WEATHER_Q.search(message):
         match = re.search(r"\bin ([a-zA-Z ]+?)(?:[?.!,]|$)", message)
-        city = match.group(1).strip() if match else DEFAULT_CITY
+        city = _TIME_FILLER.sub("", match.group(1)).strip() if match else ""
+        city = city or DEFAULT_CITY
         logger.info(f"Tool used: weather ({city})")
         try:
             return get_weather(city)
