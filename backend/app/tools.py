@@ -63,11 +63,11 @@ def _time_reply(message: str) -> str:
     place = extract_time_place(message)
     if place:
         try:
-            return get_time_in_place(place)
+            return _call("get_time", {"place": place}, lambda: get_time_in_place(place))
         except Exception as e:
             logger.error("Time lookup failed: %s", e)
             return "I couldn't look up the time for that place right now."
-    return get_current_time()
+    return _call("get_time", {}, lambda: get_current_time())
 
 
 _TIME_FILLER = re.compile(r"(?i)\b(right now|at the moment|currently|today|now)\b")
@@ -311,6 +311,22 @@ _WEATHER_Q = re.compile(
 )
 
 
+def _mcp_enabled() -> bool:
+    import os
+    return os.getenv("USE_MCP", "").strip().lower() in ("1", "true", "yes")
+
+
+def _call(name: str, arguments: dict, local):
+    """Run a tool through MCP when USE_MCP is on; fall back to the local function on any failure."""
+    if _mcp_enabled():
+        try:
+            from backend.app import mcp_client
+            return mcp_client.call_tool(name, arguments)
+        except Exception as e:
+            logger.warning("MCP call %s failed, using local tool: %s", name, e)
+    return local()
+
+
 def run_tools(message: str, history: Optional[list] = None) -> Optional[str]:
     """Return tool output if the message needs it, otherwise None."""
     if is_conversation_question(message):
@@ -323,16 +339,16 @@ def run_tools(message: str, history: Optional[list] = None) -> Optional[str]:
         place = extract_time_place(message)
         if place:
             try:
-                return get_time_in_place(place)
+                return _call("get_time", {"place": place}, lambda: get_time_in_place(place))
             except Exception as e:
                 logger.error("Time lookup failed: %s", e)
                 return "I couldn't look up the time for that place right now."
-        return get_current_time()
+        return _call("get_time", {}, lambda: get_current_time())
     if _FORECAST_Q.search(message):
         city = _city_from(message)
         logger.info("Tool used: forecast (%s)", city)
         try:
-            return get_forecast(city)
+            return _call("get_forecast", {"city": city}, lambda: get_forecast(city))
         except Exception as e:
             logger.error("Forecast tool failed: %s", e)
             return "The forecast service is unavailable right now."
@@ -342,7 +358,7 @@ def run_tools(message: str, history: Optional[list] = None) -> Optional[str]:
         city = city or DEFAULT_CITY
         logger.info(f"Tool used: weather ({city})")
         try:
-            return get_weather(city)
+            return _call("get_weather", {"city": city}, lambda: get_weather(city))
         except Exception as e:
             logger.error(f"Weather tool failed: {e}")
             return "The weather service is unavailable right now."
@@ -350,13 +366,13 @@ def run_tools(message: str, history: Optional[list] = None) -> Optional[str]:
     if topic:
         logger.info("Tool used: wikipedia lookup (%s)", topic)
         try:
-            return lookup_wikipedia(topic)
+            return _call("lookup_wikipedia", {"topic": topic}, lambda: lookup_wikipedia(topic))
         except Exception as e:
             logger.error("Wikipedia lookup failed: %s", e)
     if needs_search(message, history):
         logger.info("Tool used: web search")
         try:
-            return web_search(_with_context(message, history))
+            return _call("search_news", {"query": _with_context(message, history)}, lambda: web_search(_with_context(message, history)))
         except Exception as e:
             logger.error("Web search failed: %s", e)
             return "Web search failed. Please try again shortly."
