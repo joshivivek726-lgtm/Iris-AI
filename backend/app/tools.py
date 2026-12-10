@@ -148,12 +148,13 @@ WEATHER_CODES = {
 }
 
 
-def _get_json(url: str, params: dict, attempts: int = 2) -> dict:
+def _get_json(url: str, params: dict, attempts: int = 2, headers: Optional[dict] = None) -> dict:
     """GET JSON with one automatic retry (the first call after idle is often slow)."""
     last_error = None
     for attempt in range(1, attempts + 1):
         try:
-            resp = requests.get(url, params=params, timeout=10)
+            extra = {"headers": headers} if headers else {}
+            resp = requests.get(url, params=params, timeout=10, **extra)
             resp.raise_for_status()
             return resp.json()
         except requests.RequestException as e:
@@ -327,6 +328,14 @@ def run_tools(message: str, history: Optional[list] = None) -> Optional[str]:
                 logger.error("Time lookup failed: %s", e)
                 return "I couldn't look up the time for that place right now."
         return get_current_time()
+    if _FORECAST_Q.search(message):
+        city = _city_from(message)
+        logger.info("Tool used: forecast (%s)", city)
+        try:
+            return get_forecast(city)
+        except Exception as e:
+            logger.error("Forecast tool failed: %s", e)
+            return "The forecast service is unavailable right now."
     if _WEATHER_Q.search(message):
         match = re.search(r"\bin ([a-zA-Z ]+?)(?:[?.!,]|$)", message)
         city = _TIME_FILLER.sub("", match.group(1)).strip() if match else ""
@@ -337,6 +346,13 @@ def run_tools(message: str, history: Optional[list] = None) -> Optional[str]:
         except Exception as e:
             logger.error(f"Weather tool failed: {e}")
             return "The weather service is unavailable right now."
+    topic = wiki_topic(message)
+    if topic:
+        logger.info("Tool used: wikipedia lookup (%s)", topic)
+        try:
+            return lookup_wikipedia(topic)
+        except Exception as e:
+            logger.error("Wikipedia lookup failed: %s", e)
     if needs_search(message, history):
         logger.info("Tool used: web search")
         try:
@@ -361,3 +377,113 @@ def _with_context(message: str, history: Optional[list]) -> str:
         if m.get("role") == "user" and len(m.get("content", "").split()) >= 6:
             return f"{m['content']} {message}"
     return message
+
+
+# ---- Wikipedia lookup and weather forecast ----
+from urllib.parse import quote as _quote
+
+WIKI_CACHE_SECONDS = 3600
+_wiki_cache = {}
+WIKI_HEADERS = {"User-Agent": "IrisAI/1.2 (https://github.com/joshivivek726-lgtm/Iris-AI)"}
+
+_WIKI_Q = re.compile(
+    r"(?i)^\s*(?:who\s+(?:is|was|were|are)|what\s+(?:is|are|was|were)"
+    r"|tell\s+me\s+about|define|explain|when\s+(?:was|were))\s+"
+    r"(?:the\s+|a\s+|an\s+)?(.+?)\s*[?.!]*\s*$"
+)
+_WIKI_SKIP = re.compile(
+    r"(?i)\b(news|latest|current|currently|today|tonight|now|score|scores|price|stock|"
+    r"weather|forecast|president|prime minister|ceo|champion|winner|results?|time|date)\b"
+)
+_PRONOUN_START = re.compile(r"(?i)^(?:it|he|she|they|this|that|these|those|you|your|i|me|my|we|us|there|here)\b")
+
+
+def wiki_topic(message: str):
+    """Topic of an encyclopedic question ('who is Ada Lovelace'), or None."""
+    if NO_SEARCH.search(message) or MATH.search(message) or _WIKI_SKIP.search(message):
+        return None
+    m = _WIKI_Q.match(message)
+    if not m or _PRONOUN_START.match(m.group(1)):
+        return None
+    words = re.findall(r"[A-Za-z0-9'\-]+", m.group(1))
+    return " ".join(words) if 1 <= len(words) <= 6 else None
+
+
+def _wiki_none(topic: str) -> str:
+    return (
+        f"No Wikipedia article was found for: {topic}. "
+        "Tell the user you could not find it. Do not guess or answer from memory."
+    )
+
+
+def lookup_wikipedia(topic: str) -> str:
+    """Short Wikipedia summary for a topic (no API key). Output is outside text: fence it."""
+    key = topic.lower()
+    cached = _wiki_cache.get(key)
+    if cached and time.time() - cached[0] < WIKI_CACHE_SECONDS:
+        return cached[1]
+    found = _get_json(
+        "https://en.wikipedia.org/w/api.php",
+        {"action": "query", "list": "search", "srsearch": topic, "srlimit": 1, "format": "json"},
+        headers=WIKI_HEADERS,
+    )
+    hits = found.get("query", {}).get("search", [])
+    if not hits:
+        return _wiki_none(topic)
+    title = hits[0]["title"]
+    page = _get_json(
+        "https://en.wikipedia.org/api/rest_v1/page/summary/" + _quote(title.replace(" ", "_"), safe=""),
+        {},
+        headers=WIKI_HEADERS,
+    )
+    extract = (page.get("extract") or "").strip()
+    if page.get("type") == "disambiguation" or not extract:
+        return _wiki_none(topic)
+    extract = " ".join(re.split(r"(?<=[.!?])\s+", extract)[:3])[:700]
+    output = f"Wikipedia summary ({page.get('title', title)}):\n{extract}"
+    _wiki_cache[key] = (time.time(), output)
+    return output
+
+
+_FORECAST_Q = re.compile(
+    r"(?i)\bforecast\b"
+    r"|\bwill it (?:rain|snow|be (?:hot|cold|warm|sunny|cloudy))\b"
+    r"|\b(?:weather|rain|snow)\b.{0,40}\b(?:tomorrow|this weekend|this week|next week)\b"
+    r"|\b(?:tomorrow|this weekend)\b.{0,40}\b(?:weather|rain|snow)\b"
+)
+_CITY_FILLER = re.compile(r"(?i)\b(tomorrow|tonight|today|now|right now|this week|this weekend|next week)\b")
+
+
+def _city_from(message: str) -> str:
+    match = re.search(r"\b(?:in|for) ([a-zA-Z ]+?)(?:[?.!,]|$)", message)
+    city = _CITY_FILLER.sub("", match.group(1)).strip() if match else ""
+    return city or DEFAULT_CITY
+
+
+def get_forecast(city: str) -> str:
+    """Three-day forecast from Open-Meteo (no API key)."""
+    from datetime import datetime as _dt
+
+    geo = _get_json("https://geocoding-api.open-meteo.com/v1/search", {"name": city, "count": 1})
+    if not geo.get("results"):
+        return f"I couldn't find a place called {city}."
+    place = geo["results"][0]
+    d = _get_json(
+        "https://api.open-meteo.com/v1/forecast",
+        {
+            "latitude": place["latitude"],
+            "longitude": place["longitude"],
+            "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+            "temperature_unit": "fahrenheit",
+            "forecast_days": 3,
+            "timezone": "auto",
+        },
+    )["daily"]
+    lines = []
+    for i, day in enumerate(d["time"]):
+        label = ("Today", "Tomorrow")[i] if i < 2 else _dt.strptime(day, "%Y-%m-%d").strftime("%A")
+        sky = WEATHER_CODES.get(d["weather_code"][i], "unknown conditions")
+        rain = d["precipitation_probability_max"][i]
+        rain_txt = f", {rain}% chance of precipitation" if rain is not None else ""
+        lines.append(f"- {label}: {sky}, high {d['temperature_2m_max'][i]}°F, low {d['temperature_2m_min'][i]}°F{rain_txt}")
+    return f"Forecast for {place['name']}:\n" + "\n".join(lines)
