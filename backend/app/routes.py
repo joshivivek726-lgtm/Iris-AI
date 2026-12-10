@@ -116,6 +116,30 @@ class LLMService:
                     except Exception as e:
                         logger.error("Summarising search results failed: %s", e)
                         return tool_result  # fall back to raw results
+                if tool_result.startswith("No Wikipedia article"):
+                    # Fixed reply: the model never gets a chance to invent an answer
+                    return "I couldn't find a Wikipedia article on that, so I'd rather not guess."
+                if tool_result.startswith("Wikipedia summary"):
+                    wiki_messages = [
+                        {
+                            "role": "system",
+                            "content": (
+                                "You are Iris, a voice assistant. Answer the user's question in "
+                                "one to three short spoken sentences. No lists, no markdown, no URLs. "
+                                "Use only the Wikipedia text provided, not your own knowledge. "
+                                "If the text does not answer the question, say so. " + UNTRUSTED_NOTICE
+                            ),
+                        },
+                        {
+                            "role": "user",
+                            "content": f"{wrap_untrusted(tool_result)}\n\nQuestion: {prompt}",
+                        },
+                    ]
+                    try:
+                        return LLMService.call_ollama(wiki_messages)
+                    except Exception as e:
+                        logger.error("Summarising Wikipedia text failed: %s", e)
+                        return tool_result
                 # Time and weather are already short, readable sentences
                 return tool_result
             messages = [{"role": "system", "content": system}]
