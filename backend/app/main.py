@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from backend.app.guards import GuardMiddleware
+from backend.app.auth import router as auth_router
 """
 Iris AI - FastAPI Application
 Main entry point for the Iris AI assistant
@@ -67,6 +68,7 @@ app.add_middleware(
 
 
 app.add_middleware(GuardMiddleware, allowed_origins=ALLOWED_ORIGINS)
+app.include_router(auth_router)
 
 
 @app.middleware("http")

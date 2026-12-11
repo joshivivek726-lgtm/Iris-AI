@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.main import app
+from tests.conftest import make_authed_client
 from backend.app.routes import LLMService
 
 
@@ -10,7 +11,7 @@ def client(monkeypatch):
     monkeypatch.setattr(
         LLMService, "generate_response", staticmethod(lambda prompt, history=None: "fake reply")
     )
-    return TestClient(app)
+    return make_authed_client()
 
 
 def test_root_is_running(client):

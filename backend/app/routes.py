@@ -11,7 +11,7 @@ import os
 import tempfile
 import sys
 import threading
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from datetime import datetime
 from typing import Optional
 
@@ -24,7 +24,8 @@ from backend.app.voice_service import transcribe_file
 from pydantic import BaseModel
 from backend.app.tts_service import speak
 from backend.app.tools import run_tools
-from backend.app.security import read_limited, safe_suffix, wrap_untrusted, UNTRUSTED_NOTICE
+from backend.app.security import read_limited, safe_suffix, wrap_untrusted, strip_links, UNTRUSTED_NOTICE
+from backend.app.auth import current_user
 from fastapi.responses import FileResponse
 
 logger = logging.getLogger(__name__)
@@ -151,7 +152,7 @@ class LLMService:
 
 
 @router.post("/chat", response_model=ChatResponse)
-async def chat_endpoint(request: ChatRequest) -> ChatResponse:
+async def chat_endpoint(request: ChatRequest, user: str = Depends(current_user)) -> ChatResponse:
     """
     Main chat endpoint
     
@@ -170,7 +171,7 @@ async def chat_endpoint(request: ChatRequest) -> ChatResponse:
         if len(request.message) > config.MAX_MESSAGE_LENGTH:
             raise HTTPException(status_code=400, detail=f"Message too long (max {config.MAX_MESSAGE_LENGTH} chars)")
         
-        logger.info(f"Chat request from {request.user_id}: {request.message[:50]}...")
+        logger.info(f"Chat request from {user}: {request.message[:50]}...")
         
         # Get or create conversation
         db = get_database()
@@ -178,18 +179,19 @@ async def chat_endpoint(request: ChatRequest) -> ChatResponse:
             conversation_id = request.conversation_id
             cursor = db.connection.cursor()
             cursor.execute(
-                "SELECT 1 FROM conversations WHERE conversation_id = ?",
+                "SELECT user_id FROM conversations WHERE conversation_id = ?",
                 (conversation_id,)
             )
-            if cursor.fetchone() is None:
+            owner = cursor.fetchone()
+            if owner is None or owner[0] != user:
                 raise HTTPException(status_code=404, detail="Conversation not found")
         else:
             conversation_id = f"conv_{uuid.uuid4().hex[:8]}"
-            db.create_conversation(conversation_id, request.user_id)
+            db.create_conversation(conversation_id, user)
             logger.info(f"Created new conversation: {conversation_id}")
 
         # Save user message
-        db.save_message(conversation_id, request.user_id, "user", request.message)
+        db.save_message(conversation_id, user, "user", request.message)
         
         # Build history as chat messages
         history_msgs = []
@@ -199,7 +201,7 @@ async def chat_endpoint(request: ChatRequest) -> ChatResponse:
         
         # Generate response using LLM
         try:
-            response_text = LLMService.generate_response(request.message, history_msgs)
+            response_text = strip_links(LLMService.generate_response(request.message, history_msgs))
         except HTTPException as e:
             logger.error(f"LLM error: {e.detail}")
             raise
@@ -209,12 +211,12 @@ async def chat_endpoint(request: ChatRequest) -> ChatResponse:
         
         # Save assistant response
         processing_time_ms = (time.time() - start_time) * 1000
-        db.save_message(conversation_id, request.user_id, "assistant", response_text)
+        db.save_message(conversation_id, user, "assistant", response_text)
         
         # Create response
         chat_response = ChatResponse(
             response=response_text,
-            user_id=request.user_id,
+            user_id=user,
             conversation_id=conversation_id,
             processing_time_ms=processing_time_ms
         )
@@ -229,41 +231,39 @@ async def chat_endpoint(request: ChatRequest) -> ChatResponse:
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
+def _require_owned(db, conversation_id: str, user_id: str):
+    """404 (not 403) if the conversation is missing or belongs to someone else."""
+    cursor = db.connection.cursor()
+    cursor.execute(
+        "SELECT conversation_id, user_id, created_at, updated_at, message_count "
+        "FROM conversations WHERE conversation_id = ? AND user_id = ?",
+        (conversation_id, user_id),
+    )
+    row = cursor.fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return row
+
+
 @router.get("/conversations/{conversation_id}", response_model=ConversationHistory)
-async def get_conversation(conversation_id: str, limit: int = Query(10, ge=1, le=100)):
-    """
-    Get conversation history
-    
-    - **conversation_id**: Conversation ID (required)
-    - **limit**: Maximum number of messages to return (optional, default 10)
-    """
+async def get_conversation(
+    conversation_id: str,
+    limit: int = Query(10, ge=1, le=100),
+    user_id: str = Depends(current_user),
+):
+    """Get conversation history (owner only)"""
     try:
         db = get_database()
+        row = _require_owned(db, conversation_id, user_id)
         messages = db.get_conversation_history(conversation_id, limit)
-        
-        if not messages:
-            raise HTTPException(status_code=404, detail="Conversation not found")
-        
-        # Get conversation metadata
-        cursor = db.connection.cursor()
-        cursor.execute('''
-            SELECT conversation_id, user_id, created_at, updated_at, message_count
-            FROM conversations WHERE conversation_id = ?
-        ''', (conversation_id,))
-        
-        row = cursor.fetchone()
-        if not row:
-            raise HTTPException(status_code=404, detail="Conversation not found")
-        
         return ConversationHistory(
             conversation_id=row[0],
             user_id=row[1],
             messages=[dict(m) for m in messages],
             created_at=datetime.fromisoformat(row[2]),
             updated_at=datetime.fromisoformat(row[3]),
-            message_count=row[4]
+            message_count=row[4],
         )
-        
     except HTTPException:
         raise
     except Exception as e:
@@ -272,13 +272,19 @@ async def get_conversation(conversation_id: str, limit: int = Query(10, ge=1, le
 
 
 @router.get("/users/{user_id}/conversations")
-async def get_user_conversations(user_id: str, limit: int = Query(5, ge=1, le=50)):
+async def get_user_conversations(
+    user_id: str,
+    limit: int = Query(5, ge=1, le=50),
+    me: str = Depends(current_user),
+):
     """
     Get recent conversations for a user
     
     - **user_id**: User ID (required)
     - **limit**: Maximum number of conversations to return (optional, default 5)
     """
+    if user_id != me:
+        raise HTTPException(status_code=404, detail="Not found")
     try:
         db = get_database()
         conversations = db.get_recent_conversations(user_id, limit)
@@ -295,14 +301,11 @@ async def get_user_conversations(user_id: str, limit: int = Query(5, ge=1, le=50
 
 
 @router.delete("/conversations/{conversation_id}")
-async def delete_conversation(conversation_id: str):
-    """
-    Delete a conversation
-    
-    - **conversation_id**: Conversation ID (required)
-    """
+async def delete_conversation(conversation_id: str, user_id: str = Depends(current_user)):
+    """Delete a conversation (owner only)"""
     try:
         db = get_database()
+        _require_owned(db, conversation_id, user_id)
         success = db.delete_conversation(conversation_id)
         
         if not success:
@@ -318,13 +321,16 @@ async def delete_conversation(conversation_id: str):
 
 
 @router.post("/preferences/{user_id}")
-async def set_user_preferences(user_id: str, preferences: dict):
+async def set_user_preferences(
+    user_id: str,
+    preferences: dict,
+    me: str = Depends(current_user),
+):
     """
     Set user preferences
-    
-    - **user_id**: User ID (required)
-    - **preferences**: Preferences dictionary (required)
     """
+    if user_id != me:
+        raise HTTPException(status_code=404, detail="Not found")
     try:
         db = get_database()
         success = db.save_user_preference(user_id, preferences)
@@ -341,12 +347,12 @@ async def set_user_preferences(user_id: str, preferences: dict):
 
 
 @router.get("/preferences/{user_id}")
-async def get_user_preferences(user_id: str):
+async def get_user_preferences(user_id: str, me: str = Depends(current_user)):
     """
     Get user preferences
-    
-    - **user_id**: User ID (required)
     """
+    if user_id != me:
+        raise HTTPException(status_code=404, detail="Not found")
     try:
         db = get_database()
         preferences = db.get_user_preference(user_id)
@@ -361,7 +367,7 @@ async def get_user_preferences(user_id: str):
         raise HTTPException(status_code=500, detail="Failed to retrieve preferences")
 
 @router.post("/transcribe")
-def transcribe_endpoint(file: UploadFile = File(...)):
+def transcribe_endpoint(file: UploadFile = File(...), _: str = Depends(current_user)):
     """Transcribe an uploaded audio file to text"""
     suffix = safe_suffix(file.filename)
     audio_bytes = read_limited(file)
@@ -386,7 +392,7 @@ class SpeakRequest(BaseModel):
 
 
 @router.post("/speak")
-def speak_endpoint(request: SpeakRequest):
+def speak_endpoint(request: SpeakRequest, _: str = Depends(current_user)):
     """Speak text aloud using the Mac's built-in voice"""
     if not request.text.strip():
         raise HTTPException(status_code=400, detail="Text cannot be empty")
@@ -403,8 +409,8 @@ def speak_endpoint(request: SpeakRequest):
 @router.post("/voice-chat")
 def voice_chat_endpoint(
     file: UploadFile = File(...),
-    user_id: str = "default_user",
     conversation_id: Optional[str] = None,
+    user_id: str = Depends(current_user),
 ):
     """Audio in -> Whisper -> LLM -> spoken reply"""
     start_time = time.time()
@@ -428,13 +434,7 @@ def voice_chat_endpoint(
 
     db = get_database()
     if conversation_id:
-        cursor = db.connection.cursor()
-        cursor.execute(
-            "SELECT 1 FROM conversations WHERE conversation_id = ?",
-            (conversation_id,)
-        )
-        if cursor.fetchone() is None:
-            raise HTTPException(status_code=404, detail="Conversation not found")
+        _require_owned(db, conversation_id, user_id)
     else:
         conversation_id = f"conv_{uuid.uuid4().hex[:8]}"
         db.create_conversation(conversation_id, user_id)

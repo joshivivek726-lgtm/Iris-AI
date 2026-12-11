@@ -4,6 +4,9 @@ from backend.app import routes
 from backend.app.main import app
 
 client = TestClient(app, raise_server_exceptions=False)
+client.headers.update(
+    {"Authorization": "Bearer " + client.post("/api/register").json()["token"]}
+)
 
 
 def upload(name="speech.webm", data=b"x" * 3000, kind="audio/webm"):

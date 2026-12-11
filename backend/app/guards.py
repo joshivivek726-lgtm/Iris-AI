@@ -8,7 +8,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
 STATE_CHANGING = {"POST", "PUT", "PATCH", "DELETE"}
-LIMITED_PATHS = {"/api/chat", "/api/transcribe", "/api/speak", "/api/voice-chat"}
+LIMITED_PATHS = {"/api/chat", "/api/transcribe", "/api/speak", "/api/voice-chat", "/api/register"}
 
 
 class GuardMiddleware(BaseHTTPMiddleware):

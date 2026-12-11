@@ -177,7 +177,6 @@ nav button{flex-direction:column;gap:2px;font-size:11px;padding:6px 8px}
       <div class="settings">
         <h2>Settings</h2>
         <label>Backend URL<input type="text" id="s-api"></label>
-        <label>User ID<input type="text" id="s-user"></label>
         <div class="opt"><span>Speak replies aloud</span><input type="checkbox" id="s-speak"></div>
         <div class="opt"><span>Local voice input (Whisper)</span><input type="checkbox" id="s-local"></div>
         <div class="opt"><span>Iris voice</span><div class="vsw" data-vsw role="group" aria-label="Iris voice"><button data-g="female">&#9792; Female</button><button data-g="male">&#9794; Male</button></div></div>
@@ -202,6 +201,23 @@ const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const store={get(k,d){try{return localStorage.getItem(k)??d}catch{return d}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
 const cfg={api:store.get('iris_api',location.protocol.startsWith('http')?location.origin:'http://localhost:8000'),
   user:store.get('iris_user','web_user'),speak:store.get('iris_speak','1')==='1',gender:store.get('iris_gender','female'),vname:store.get('iris_vname',''),conv:null};
+async function ensureToken(force){
+  let t=force?'':store.get('iris_token','');
+  if(t)return t;
+  const r=await fetch(cfg.api+'/api/register',{method:'POST'});
+  if(!r.ok)throw new Error('register '+r.status);
+  const j=await r.json();
+  store.set('iris_token',j.token);cfg.user=j.user_id;store.set('iris_user',j.user_id);
+  return j.token;
+}
+async function authFetch(url,opts={}){
+  for(let attempt=0;attempt<2;attempt++){
+    const t=await ensureToken(attempt===1);
+    const r=await fetch(url,{...opts,headers:{...(opts.headers||{}),Authorization:'Bearer '+t}});
+    if(r.status!==401)return r;
+  }
+  throw new Error('auth failed');
+}
 const LABEL={idle:'Ready',listening:'Listening...',thinking:'Iris is thinking...',speaking:'Speaking...'};
 let state='idle';
 function setState(s){state=s;document.body.dataset.state=s;$('#status').textContent=LABEL[s]}
@@ -307,7 +323,7 @@ async function send(text,spoken){
   text=text.trim();if(!text)return;
   addMsg(text,'me');showPrompt(text,false);setState('thinking');
   try{
-    const r=await fetch(cfg.api+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
+    const r=await authFetch(cfg.api+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({message:text,user_id:cfg.user,conversation_id:cfg.conv,include_history:true})});
     if(!r.ok)throw new Error('Server returned '+r.status);
     const j=await r.json();cfg.conv=j.conversation_id||cfg.conv;
@@ -389,7 +405,7 @@ async function toggleMic(){
     try{
       const ext=type.indexOf('mp4')>=0?'mp4':'webm';
       const fd=new FormData();fd.append('file',blob,'speech.'+ext);
-      const r=await fetch(cfg.api+'/api/transcribe',{method:'POST',body:fd});
+      const r=await authFetch(cfg.api+'/api/transcribe',{method:'POST',body:fd});
       if(!r.ok)throw new Error('Server returned '+r.status);
       const j=await r.json();
       const text=(j.text||'').trim();
@@ -418,9 +434,8 @@ function toggleMicBrowser(){
 $$('[data-mic]').forEach(b=>b.addEventListener('click',toggleMic));
 
 /* settings */
-$('#s-api').value=cfg.api;$('#s-user').value=cfg.user;$('#s-speak').checked=cfg.speak;
+$('#s-api').value=cfg.api;$('#s-speak').checked=cfg.speak;
 $('#s-api').onchange=e=>{cfg.api=e.target.value.replace(/\/$/,'');store.set('iris_api',cfg.api);ping()};
-$('#s-user').onchange=e=>{cfg.user=e.target.value||'web_user';store.set('iris_user',cfg.user)};
 if('speechSynthesis' in window){speechSynthesis.onvoiceschanged=refreshVoiceUI}
 $$('[data-vsw] button').forEach(b=>b.addEventListener('click',()=>{setGender(b.dataset.g);say(b.dataset.g==='male'?"Hello, I'm Iris. This is my male voice.":"Hello, I'm Iris. This is my female voice.")}));
 $('#s-voice').onchange=e=>{cfg.vname=e.target.value;store.set('iris_vname',cfg.vname);refreshVoiceUI()};

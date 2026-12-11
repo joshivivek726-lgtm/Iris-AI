@@ -65,3 +65,13 @@ def safe_voice(voice: Optional[str]) -> Optional[str]:
     if not _VOICE_NAME.fullmatch(voice):
         raise ValueError("Invalid voice name")
     return voice
+
+
+_MD_LINK = re.compile(r"\[([^\]]{0,200})\]\((?:https?://|www\.)[^)\s]*\)", re.IGNORECASE)
+_URL = re.compile(r"(?i)\b(?:https?://|ftp://|www\.)[^\s<>\"')\]]+")
+
+
+def strip_links(text: str) -> str:
+    """Remove URLs from model replies (keeps markdown link text)."""
+    text = _MD_LINK.sub(r"\1", text or "")
+    return _URL.sub("[link removed]", text)
