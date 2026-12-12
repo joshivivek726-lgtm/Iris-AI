@@ -443,7 +443,7 @@ def voice_chat_endpoint(
     history = db.get_conversation_history(conversation_id, config.MAX_CONVERSATION_HISTORY)
     history_msgs = [{"role": m["role"], "content": m["content"]} for m in history[:-1]]
 
-    response_text = LLMService.generate_response(text, history_msgs, spoken=True)
+    response_text = strip_links(LLMService.generate_response(text, history_msgs, spoken=True))
     db.save_message(conversation_id, user_id, "assistant", response_text)
 
     try:

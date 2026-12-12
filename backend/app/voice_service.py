@@ -18,8 +18,11 @@ def get_model(name: str = "base"):
     return _model
 
 
+WHISPER_LANGUAGE = "en"  # pinned: auto-detect misfires on short clips
+
+
 def transcribe_file(path: str) -> str:
     """Transcribe an audio file to text."""
-    result = get_model().transcribe(path, fp16=False)
+    result = get_model().transcribe(path, fp16=False, language=WHISPER_LANGUAGE)
     text = result["text"].strip()
     return re.sub(r"\b(Eris|Irish|Ayris)\b", "Iris", text)

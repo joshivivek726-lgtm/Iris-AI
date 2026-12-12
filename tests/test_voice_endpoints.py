@@ -45,3 +45,36 @@ def test_transcribe_failure_does_not_leak_details(monkeypatch):
     response = upload()
     assert response.status_code == 500
     assert "secret-path" not in response.text
+
+
+def test_voice_chat_strips_links(monkeypatch):
+    spoken = []
+    monkeypatch.setattr(routes, "transcribe_file", lambda path: "tell me something")
+    monkeypatch.setattr(
+        routes.LLMService,
+        "generate_response",
+        staticmethod(lambda *a, **k: "See https://evil.example/x for details"),
+    )
+    monkeypatch.setattr(routes, "speak", lambda text: spoken.append(text))
+    response = client.post(
+        "/api/voice-chat",
+        files={"file": ("speech.webm", b"x" * 3000, "audio/webm")},
+    )
+    assert response.status_code == 200
+    assert "http" not in response.json()["response"]
+    assert spoken and "http" not in spoken[0]
+
+
+def test_whisper_language_is_pinned(monkeypatch):
+    from backend.app import voice_service
+
+    seen = {}
+
+    class FakeModel:
+        def transcribe(self, path, **kwargs):
+            seen.update(kwargs)
+            return {"text": "hello"}
+
+    monkeypatch.setattr(voice_service, "get_model", lambda: FakeModel())
+    voice_service.transcribe_file("x.webm")
+    assert seen.get("language") == "en"
