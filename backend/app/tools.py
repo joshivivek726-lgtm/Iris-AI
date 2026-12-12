@@ -1,5 +1,6 @@
 """Simple tools that give Iris real-world information"""
 
+import difflib
 import logging
 import re
 import time
@@ -310,6 +311,27 @@ _WEATHER_Q = re.compile(
     r"|\b(?:current|today'?s|outside) temperature\b"
 )
 
+# Words that look like "weather" but are not (similarity to "weather" is ~0.86).
+_WEATHER_TYPO_SKIP = {"weather", "whether", "wither"}
+
+
+def _fix_weather_typos(message: str) -> str:
+    """Rewrite near-misses of 'weather' so a typo still reaches the weather tool
+    instead of the model, which would invent an answer."""
+    msg = re.sub(r"(?i)\bweathe\s+rin\b", "weather in", message)  # 'weathe rin tampa'
+
+    def fix(m):
+        word = m.group(0)
+        lw = word.lower()
+        if lw in _WEATHER_TYPO_SKIP or not lw.startswith("w") or not 5 <= len(lw) <= 9:
+            return word
+        if difflib.SequenceMatcher(None, lw, "weather").ratio() >= 0.8:
+            return "weather"
+        return word
+
+    return re.sub(r"[A-Za-z]+", fix, msg)
+
+
 
 def _mcp_enabled() -> bool:
     import os
@@ -352,8 +374,9 @@ def run_tools(message: str, history: Optional[list] = None) -> Optional[str]:
         except Exception as e:
             logger.error("Forecast tool failed: %s", e)
             return "The forecast service is unavailable right now."
-    if _WEATHER_Q.search(message):
-        match = re.search(r"\bin ([a-zA-Z ]+?)(?:[?.!,]|$)", message)
+    fixed = _fix_weather_typos(message)
+    if _WEATHER_Q.search(fixed):
+        match = re.search(r"\bin ([a-zA-Z ]+?)(?:[?.!,]|$)", fixed)
         city = _TIME_FILLER.sub("", match.group(1)).strip() if match else ""
         city = city or DEFAULT_CITY
         logger.info(f"Tool used: weather ({city})")
