@@ -207,7 +207,7 @@ async function ensureToken(force){
   const r=await fetch(cfg.api+'/api/register',{method:'POST'});
   if(!r.ok)throw new Error('register '+r.status);
   const j=await r.json();
-  store.set('iris_token',j.token);cfg.user=j.user_id;store.set('iris_user',j.user_id);
+  store.set('iris_token',j.token);cfg.user=j.user_id;store.set('iris_user',j.user_id);cfg.conv=null;
   return j.token;
 }
 async function authFetch(url,opts={}){
@@ -323,15 +323,19 @@ async function send(text,spoken){
   text=text.trim();if(!text)return;
   addMsg(text,'me');showPrompt(text,false);setState('thinking');
   try{
-    const r=await authFetch(cfg.api+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
+    const post=()=>authFetch(cfg.api+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({message:text,user_id:cfg.user,conversation_id:cfg.conv,include_history:true})});
+    let r=await post();
+    if(r.status===404&&cfg.conv){cfg.conv=null;r=await post()}
     if(!r.ok)throw new Error('Server returned '+r.status);
     const j=await r.json();cfg.conv=j.conversation_id||cfg.conv;
     const reply=j.response||'(empty response)';
     addMsg(reply,'bot');showPrompt(reply,true);
     if(cfg.speak||spoken)say(reply);else setState('idle');
-  }catch{
-    const m="Can't reach Iris at "+cfg.api+". Start Ollama and uvicorn, then try again.";
+  }catch(err){
+    const m=(err instanceof TypeError)
+      ?"Can't reach Iris at "+cfg.api+". Start Ollama and uvicorn, then try again."
+      :"Iris returned an error ("+err.message+"). Try again.";
     addMsg(m,'err');showPrompt(m,true);setState('idle');
   }
 }
