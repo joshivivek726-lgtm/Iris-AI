@@ -325,8 +325,9 @@ async function send(text,spoken){
   try{
     const post=()=>authFetch(cfg.api+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({message:text,user_id:cfg.user,conversation_id:cfg.conv,include_history:true})});
+    const hadConv=!!cfg.conv;
     let r=await post();
-    if(r.status===404&&cfg.conv){cfg.conv=null;r=await post()}
+    if(r.status===404&&hadConv){cfg.conv=null;r=await post()}
     if(!r.ok)throw new Error('Server returned '+r.status);
     const j=await r.json();cfg.conv=j.conversation_id||cfg.conv;
     const reply=j.response||'(empty response)';
