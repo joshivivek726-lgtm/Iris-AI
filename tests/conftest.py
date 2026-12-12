@@ -12,12 +12,10 @@ from backend.app import database
 from backend.app.main import app
 
 
-@pytest.fixture(scope="session", autouse=True)
-def _temp_db():
-    # Safety net: if the app lifespan does not run, get_database() would
-    # otherwise fall back to ./iris.db.
-    database.init_database(os.environ["DATABASE_PATH"])
-    yield
+# Initialise at import time, not in a fixture: test modules such as
+# test_voice_endpoints.py register a user while pytest collects them, which is
+# before any fixture runs. Otherwise get_database() falls back to ./iris.db.
+database.init_database(os.environ["DATABASE_PATH"])
 
 
 def make_authed_client():
