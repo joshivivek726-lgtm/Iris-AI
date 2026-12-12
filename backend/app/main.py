@@ -22,7 +22,8 @@ from backend.app.models import ErrorResponse, HealthCheck
 from pathlib import Path
 from fastapi.staticfiles import StaticFiles
 
-# Setup logging
+# Setup logging (create the log folder so a fresh clone starts)
+os.makedirs(os.path.dirname(os.path.abspath(config.LOG_FILE)), exist_ok=True)
 logging.basicConfig(
     level=config.LOG_LEVEL,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
