@@ -5,6 +5,8 @@ import tempfile
 # An exported variable wins over .env, so tests never touch the real ./iris.db.
 _TMP_DIR = tempfile.mkdtemp(prefix="iris_test_")
 os.environ["DATABASE_PATH"] = os.path.join(_TMP_DIR, "test_iris.db")
+# The suite makes far more than 30 requests/min from one client; lift the limit.
+os.environ["RATE_LIMIT_PER_MIN"] = "100000"
 
 import pytest
 from fastapi.testclient import TestClient

@@ -8,10 +8,15 @@ from backend.app.tools import _WEATHER_Q, _fix_weather_typos
 def spy(monkeypatch, authed_client):
     cities = []
     monkeypatch.setattr(tools, "get_weather", lambda city: cities.append(city) or f"WEATHER[{city}]")
-    monkeypatch.setattr(
-        routes.LLMService, "generate_response", staticmethod(lambda *a, **k: "LLM-WAS-CALLED")
-    )
-    return authed_client, cities
+    model_calls = []
+
+    def fake_ollama(messages, model=None):
+        model_calls.append(messages)
+        return "LLM-WAS-CALLED"
+
+    # Stub only the model call. generate_response stays real, so run_tools runs.
+    monkeypatch.setattr(routes.LLMService, "call_ollama", staticmethod(fake_ollama))
+    return authed_client, cities, model_calls
 
 
 @pytest.mark.parametrize(
@@ -24,11 +29,12 @@ def spy(monkeypatch, authed_client):
     ],
 )
 def test_typos_reach_weather_tool_not_the_model(spy, msg, city):
-    client, cities = spy
+    client, cities, model_calls = spy
     r = client.post("/api/chat", json={"message": msg})
     assert r.status_code == 200
     assert r.json()["response"] == f"WEATHER[{city}]"
     assert cities[-1].lower() == city
+    assert model_calls == []  # the model was never asked to guess
 
 
 @pytest.mark.parametrize(
@@ -47,3 +53,13 @@ def test_non_weather_text_is_not_rewritten_into_weather(msg):
 
 def test_correct_spelling_unchanged():
     assert _fix_weather_typos("what is the weather in Tampa") == "what is the weather in Tampa"
+
+
+@pytest.mark.parametrize("msg", ["I wonder whether it works", "tell me whether to go"])
+def test_non_weather_text_still_goes_to_the_model(spy, msg):
+    client, cities, model_calls = spy
+    r = client.post("/api/chat", json={"message": msg})
+    assert r.status_code == 200
+    assert r.json()["response"] == "LLM-WAS-CALLED"
+    assert cities == []
+    assert len(model_calls) == 1
