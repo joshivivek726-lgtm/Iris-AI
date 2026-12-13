@@ -21,8 +21,19 @@ def get_model(name: str = "base"):
 WHISPER_LANGUAGE = "en"  # pinned: auto-detect misfires on short clips
 
 
+class AudioDecodeError(ValueError):
+    """The uploaded file could not be decoded as audio (client error)."""
+
+
 def transcribe_file(path: str) -> str:
     """Transcribe an audio file to text."""
-    result = get_model().transcribe(path, fp16=False, language=WHISPER_LANGUAGE)
+    try:
+        result = get_model().transcribe(path, fp16=False, language=WHISPER_LANGUAGE)
+    except RuntimeError as e:
+        # whisper.load_audio raises RuntimeError("Failed to load audio: ...") when ffmpeg rejects the file
+        if str(e).startswith("Failed to load audio"):
+            logger.warning("Undecodable audio upload: %s", str(e)[:200])
+            raise AudioDecodeError("could not decode audio") from e
+        raise
     text = result["text"].strip()
     return re.sub(r"\b(Eris|Irish|Ayris)\b", "Iris", text)

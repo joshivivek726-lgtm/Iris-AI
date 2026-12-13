@@ -20,7 +20,7 @@ from backend.app.models import ChatRequest, ChatResponse, ConversationHistory, E
 from backend.app.database import get_database
 
 from fastapi import UploadFile, File
-from backend.app.voice_service import transcribe_file
+from backend.app.voice_service import AudioDecodeError, transcribe_file
 from pydantic import BaseModel
 from backend.app.tts_service import speak
 from backend.app.tools import run_tools
@@ -379,6 +379,8 @@ def transcribe_endpoint(file: UploadFile = File(...), _: str = Depends(current_u
         text = transcribe_file(tmp_path)
         logger.info(f"Transcribed audio: {text[:50]}")
         return {"text": text}
+    except AudioDecodeError:
+        raise HTTPException(status_code=400, detail="Could not read that audio file")
     except Exception as e:
         logger.error(f"Transcription error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Transcription failed")
@@ -422,6 +424,8 @@ def voice_chat_endpoint(
             tmp.write(audio_bytes)
             tmp_path = tmp.name
         text = transcribe_file(tmp_path)
+    except AudioDecodeError:
+        raise HTTPException(status_code=400, detail="Could not read that audio file")
     except Exception as e:
         logger.error(f"Transcription error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Transcription failed")
