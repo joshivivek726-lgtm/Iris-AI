@@ -10,10 +10,12 @@ Speak to Iris, and it transcribes your voice, thinks with a local LLM, uses tool
 - **Voice input**: OpenAI Whisper speech-to-text, running locally
 - **Voice output**: native macOS speech synthesis
 - **Conversation memory**: multi-turn context stored in SQLite
-- **Tools**: current date and time, live weather (Open-Meteo), news search (Google News RSS)
+- **Tools**: date and time (including other time zones), current weather and 3-day forecast (Open-Meteo), news search (Google News RSS), Wikipedia lookups
+- **Per-user auth**: bearer tokens, ownership checks on every conversation, per-IP rate limit and Origin check
+- **MCP tool layer (optional)**: set `USE_MCP=true` to run tools through a local MCP server with an allow-list, input validation and a local fallback; off by default
 - **REST API**: FastAPI with auto-generated docs at `/docs`
 - **Web UI**: animated orb, chat, settings, and a female/male voice switch
-- **Tests**: pytest suite covering the API, tools, and conversation guard
+- **Tests**: 162 pytest tests covering the API, auth, tools, security and voice, run on a temporary database
 
 ## Screenshots
 
@@ -52,35 +54,53 @@ ollama pull llama3.2:3b
 uvicorn backend.app.main:app --reload --reload-dir backend
 ```
 
+Web UI: http://localhost:8000/ui/
+
 Interactive API docs: http://localhost:8000/docs
 
 ## Usage
 
 ```bash
+# Register once: returns a user_id and a token
+TOKEN=$(curl -s -X POST http://localhost:8000/api/register | python -c "import sys,json;print(json.load(sys.stdin)['token'])")
+
 # Text chat
 curl -X POST http://localhost:8000/api/chat \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"message": "What is the weather in Tampa?", "user_id": "me"}'
+  -d '{"message": "What is the weather in Tampa?"}'
 
 # Voice chat (audio in, spoken reply out)
-curl -X POST http://localhost:8000/api/voice-chat -F "file=@question.m4a"
+curl -X POST http://localhost:8000/api/voice-chat \
+  -H "Authorization: Bearer $TOKEN" -F "file=@question.m4a"
 ```
 
 ## Endpoints
 
+All endpoints need `Authorization: Bearer <token>` except those marked public.
+
 | Method | Path | Purpose |
 |---|---|---|
+| POST | `/api/register` | Create a user and get a token (public) |
 | POST | `/api/chat` | Text chat with memory |
 | POST | `/api/voice-chat` | Audio in, Whisper, LLM, spoken reply |
 | POST | `/api/transcribe` | Speech-to-text only |
 | POST | `/api/speak` | Text-to-speech only |
-| GET | `/api/conversations/{id}` | Conversation history |
+| GET | `/api/conversations/{id}` | Conversation history (your own only) |
+| DELETE | `/api/conversations/{id}` | Delete a conversation |
+| GET | `/api/users/{id}/conversations` | List your conversations |
+| GET, POST | `/api/preferences/{id}` | Read or save your preferences |
+| GET | `/health`, `/api/info` | Status and version (public) |
 
 ## Tests
 
 ```bash
-python3 -m pytest tests -v
+python -m pytest tests -q   # 162 tests
 ```
+
+## Security
+
+Per-user bearer-token auth with server-side ownership checks, an Origin check and per-IP rate limit, fenced and sanitised tool text, links stripped from replies, and a threat model with test results in [docs/SECURITY.md](docs/SECURITY.md). As of Dec 13, 2026: pip-audit reports no known vulnerabilities in the runtime dependencies, and an authenticated OWASP ZAP scan found 0 High alerts. The model can still invent answers to free-form questions, and registration is open, so this is built for local single-user use.
 
 ## Known limitations
 
@@ -90,9 +110,12 @@ python3 -m pytest tests -v
 - Spoken replies use browser voices: macOS system voices are local, but Google voices in Chrome may use a cloud service
 - Tool routing uses keyword matching, since small local models are unreliable at choosing tools themselves
 - Built for an 8 GB machine, so replies take a few seconds and server-side voice chat 8 to 12 seconds
+- Registration is open and the rate limit is in memory, per IP; plain HTTP only, so use a TLS proxy for any remote use
+- The small model can fabricate answers to free-form questions; time, weather and Wikipedia lookups never let it guess
+- The optional MCP layer adds about 0.9 s per tool call because each call starts a server subprocess
 
 ## Roadmap
 
 - Faster voice replies (shorter spoken answers, non-blocking speech)
-- MCP tool layer to replace keyword routing, with permissions and untrusted-output handling
+- A long-lived MCP session and LLM-driven tool selection (keyword routing is still the default)
 - Semantic memory with embeddings
